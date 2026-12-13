@@ -1,4 +1,10 @@
-import { getPosts } from "./api.js";
+import {
+  getPosts,
+  getUserPosts,
+  addPost,
+  likePostApi,
+  dislikePostApi,
+} from "./api.js";
 import { renderAddPostPageComponent } from "./components/add-post-page-component.js";
 import { renderAuthPageComponent } from "./components/auth-page-component.js";
 import {
@@ -9,6 +15,7 @@ import {
   USER_POSTS_PAGE,
 } from "./routes.js";
 import { renderPostsPageComponent } from "./components/posts-page-component.js";
+import { renderUserPostsPageComponent } from "./components/user-posts-page-component.js";
 import { renderLoadingPageComponent } from "./components/loading-page-component.js";
 import {
   getUserFromLocalStorage,
@@ -20,21 +27,18 @@ export let user = getUserFromLocalStorage();
 export let page = null;
 export let posts = [];
 
-const getToken = () => {
+export const getToken = function () {
   const token = user ? `Bearer ${user.token}` : undefined;
   return token;
 };
 
-export const logout = () => {
+export const logout = function () {
   user = null;
   removeUserFromLocalStorage();
   goToPage(POSTS_PAGE);
 };
 
-/**
- * Включает страницу приложения
- */
-export const goToPage = (newPage, data) => {
+export const goToPage = function (newPage, data) {
   if (
     [
       POSTS_PAGE,
@@ -45,7 +49,6 @@ export const goToPage = (newPage, data) => {
     ].includes(newPage)
   ) {
     if (newPage === ADD_POSTS_PAGE) {
-      /* Если пользователь не авторизован, то отправляем его на страницу авторизации перед добавлением поста */
       page = user ? ADD_POSTS_PAGE : AUTH_PAGE;
       return renderApp();
     }
@@ -55,78 +58,114 @@ export const goToPage = (newPage, data) => {
       renderApp();
 
       return getPosts({ token: getToken() })
-        .then((newPosts) => {
+        .then(function (newPosts) {
           page = POSTS_PAGE;
           posts = newPosts;
           renderApp();
         })
-        .catch((error) => {
+        .catch(function (error) {
           console.error(error);
           goToPage(POSTS_PAGE);
         });
     }
 
     if (newPage === USER_POSTS_PAGE) {
-      // @@TODO: реализовать получение постов юзера из API
-      console.log("Открываю страницу пользователя: ", data.userId);
-      page = USER_POSTS_PAGE;
-      posts = [];
-      return renderApp();
+      page = LOADING_PAGE;
+      renderApp();
+
+      return getUserPosts({ token: getToken(), userId: data.userId })
+        .then(function (newPosts) {
+          page = USER_POSTS_PAGE;
+          posts = newPosts;
+          renderApp();
+        })
+        .catch(function (error) {
+          console.error(error);
+          goToPage(POSTS_PAGE);
+        });
     }
 
     page = newPage;
     renderApp();
-
     return;
   }
 
   throw new Error("страницы не существует");
 };
 
-const renderApp = () => {
+function handleLikeClick({ postId, isLiked }) {
+  const apiMethod = isLiked ? dislikePostApi : likePostApi;
+
+  apiMethod({ token: getToken(), id: postId })
+    .then(function (updatedPost) {
+      posts = posts.map(function (post) {
+        if (post.id === updatedPost.id) {
+          return updatedPost;
+        }
+        return post;
+      });
+      renderApp();
+    })
+    .catch(function (error) {
+      alert("Не удалось обновить лайк, попробуйте позже");
+    });
+}
+
+const renderApp = function () {
   const appEl = document.getElementById("app");
+
   if (page === LOADING_PAGE) {
     return renderLoadingPageComponent({
-      appEl,
-      user,
-      goToPage,
+      appEl: appEl,
+      user: user,
+      goToPage: goToPage,
     });
   }
 
   if (page === AUTH_PAGE) {
     return renderAuthPageComponent({
-      appEl,
-      setUser: (newUser) => {
+      appEl: appEl,
+      setUser: function (newUser) {
         user = newUser;
         saveUserToLocalStorage(user);
         goToPage(POSTS_PAGE);
       },
-      user,
-      goToPage,
+      user: user,
+      goToPage: goToPage,
     });
   }
 
   if (page === ADD_POSTS_PAGE) {
     return renderAddPostPageComponent({
-      appEl,
-      onAddPostClick({ description, imageUrl }) {
-        // @TODO: реализовать добавление поста в API
-        console.log("Добавляю пост...", { description, imageUrl });
-        goToPage(POSTS_PAGE);
+      appEl: appEl,
+      onAddPostClick: function ({ description, imageUrl }) {
+        addPost({
+          token: getToken(),
+          description: description,
+          imageUrl: imageUrl,
+        })
+          .then(function () {
+            goToPage(POSTS_PAGE);
+          })
+          .catch(function (error) {
+            alert(error.message);
+          });
       },
     });
   }
 
   if (page === POSTS_PAGE) {
     return renderPostsPageComponent({
-      appEl,
+      appEl: appEl,
+      onLikeClick: handleLikeClick,
     });
   }
 
   if (page === USER_POSTS_PAGE) {
-    // @TODO: реализовать страницу с фотографиями отдельного пользвателя
-    appEl.innerHTML = "Здесь будет страница фотографий пользователя";
-    return;
+    return renderUserPostsPageComponent({
+      appEl: appEl,
+      onLikeClick: handleLikeClick,
+    });
   }
 };
 
